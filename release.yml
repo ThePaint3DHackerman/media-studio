@@ -1,0 +1,56 @@
+name: Build and Release Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*' # Triggers automatically when you push a tag like v1.0.0
+  workflow_dispatch: # Allows you to run it manually from the Actions tab
+    inputs:
+      tag:
+        description: 'Release version tag (e.g., v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+          pip install pyinstaller
+
+      - name: Build with PyInstaller
+        run: pyinstaller "Media Studio.spec" --noconfirm
+
+      - name: Prepare release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_assets
+          $exes = Get-ChildItem -Path dist -Filter *.exe
+          if ($exes.Count -gt 0) {
+            Copy-Item -Path dist\*.exe -Destination release_assets\
+          } else {
+            Compress-Archive -Path dist\* -DestinationPath "release_assets\Media-Studio-Windows.zip"
+          }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: Media Studio ${{ github.event.inputs.tag || github.ref_name }}
+          files: release_assets/*
+          generate_release_notes: true
